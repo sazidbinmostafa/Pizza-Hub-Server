@@ -37,11 +37,81 @@ app.get("/", (req, res) => {
     res.send("Hello World!")
 })
 // Get All Menu Items \\
-app.get("/menuItems", async (req, res) => {
+app.get("/menu-items", async (req, res) => {
     const cursor = await menuItems.find();
     const result = await cursor.toArray();
     res.send(result)
 })
+
+// POST A Menu Item \\
+app.post("/menu-items", async (req, res) => {
+    const newItem = req.body;
+    const result = await menuItems.insertOne(newItem);
+    res.send(result);
+})
+
+// Update A Menu Item \\
+app.patch("/menu-items/:id", async (req, res) => {
+    try {
+        const { id } = req.params;
+        const {
+            vendorId,
+            itemName,
+            category,
+            description,
+            price,
+            location,
+            images,
+        } = req.body;
+
+        // Validate menu item ID
+        if (!ObjectId.isValid(id)) {
+            return res.status(400).send({
+                message: "Invalid menu item ID.",
+            });
+        }
+
+        // Validate vendor ID
+        if (!vendorId) {
+            return res.status(400).send({
+                message: "Vendor ID is required.",
+            });
+        }
+
+        // Prepare updated body
+        const updatedBody = {
+            itemName: itemName.trim(),
+            category: category.trim(),
+            description: description.trim(),
+            price: Number(price),
+            location: location.trim(),
+            images: [images[0].trim()],
+            updatedAt: new Date(),
+        };
+
+        // Update menu item
+        const result = await menuItems.updateOne(
+            {
+                _id: new ObjectId(id),
+                vendorId,
+            },
+            {
+                $set: updatedBody,
+            }
+        );
+
+        res.send(result);
+
+    } catch (error) {
+        console.error("Update Menu Item Error:", error);
+
+        res.status(500).send({
+            message: "Failed to update menu item.",
+        });
+    }
+});
+
+
 
 // Get Restaurant(Vendor) Profile
 app.get("/vendors/me", async (req, res) => {
