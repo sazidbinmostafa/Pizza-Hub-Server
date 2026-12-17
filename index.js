@@ -162,6 +162,21 @@ app.get("/vendors/me", async (req, res) => {
     }
 });
 
+// Get Restaurant(Vendor) Public Profile
+app.get("/vendor/:id", async (req, res) => {
+    try {
+        const { id } = req.params;
+        const result = await vendors.findOne({vendorId: id});
+        console.log(result)
+        res.send(result);
+    } catch (error) {
+        console.error(error);
+        res.status(500).send({
+            message: "Failed to fetch restaurant profile.",
+        });
+    }
+});
+
 // Create / Update Restaurant Profile
 app.patch("/vendors/me", async (req, res) => {
     try {
