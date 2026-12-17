@@ -50,6 +50,40 @@ app.post("/menu-items", async (req, res) => {
     res.send(result);
 })
 
+// Get A Menu Item \\
+app.get("/menu-items/:id", async (req, res) => {
+    try {
+        const { id } = req.params;
+
+        if (!ObjectId.isValid(id)) {
+            return res.status(400).send({
+                message: "Invalid menu item ID.",
+            });
+        }
+
+        const menuItem = await menuItems.findOne({
+            _id: new ObjectId(id),
+            status: "pending",
+        });
+
+        if (!menuItem) {
+            return res.status(404).send({
+                message: "Menu item not found.",
+            });
+        }
+
+
+        res.send(menuItem)
+    } catch (error) {
+        console.error("Get Menu Item Details Error:", error);
+
+        res.status(500).send({
+            message: "Failed to load menu item details.",
+        });
+    }
+});
+
+
 // Update A Menu Item \\
 app.patch("/menu-items/:id", async (req, res) => {
     try {
