@@ -208,6 +208,111 @@ app.patch("/vendors/me", async (req, res) => {
     }
 });
 
+// Get Customer Orders \\
+app.get("/orders", async (req, res) => {
+    try {
+        const { customerId } = req.query;
+
+        if (!customerId) {
+            return res.status(400).send({
+                message: "Customer ID is required.",
+            });
+        }
+
+        const customerOrders = await orders
+            .find({ customerId })
+            .sort({ createdAt: -1 })
+            .toArray();
+
+        // Get menu item and restaurant information
+        const result = [];
+
+        for (const order of customerOrders) {
+            const itemId = order.itemId;
+
+            const item = await menuItems.findOne({
+                _id: itemId instanceof ObjectId
+                    ? itemId
+                    : new ObjectId(itemId),
+            });
+
+            const vendor = await vendors.findOne({
+                vendorId: order.vendorId,
+            });
+
+            result.push({
+                ...order,
+                item,
+                vendor,
+            });
+        }
+
+        res.send({
+            data: result,
+        });
+
+    } catch (error) {
+        console.error("Get Customer Orders Error:", error);
+
+        res.status(500).send({
+            message: "Failed to load customer orders.",
+        });
+    }
+});
+
+// Cancel Customer Order \\
+app.patch("/orders/:id/cancel", async (req, res) => {
+    try {
+        const { id } = req.params;
+        const { customerId } = req.body;
+
+        // Validate order ID
+        if (!ObjectId.isValid(id)) {
+            return res.status(400).send({
+                message: "Invalid order ID.",
+            });
+        }
+
+        if (!customerId) {
+            return res.status(400).send({
+                message: "Customer ID is required.",
+            });
+        }
+
+        // Cancel only the customer's pending order
+        const result = await orders.updateOne(
+            {
+                _id: new ObjectId(id),
+                customerId,
+                status: "pending",
+            },
+            {
+                $set: {
+                    status: "cancelled",
+                    updatedAt: new Date(),
+                },
+            }
+        );
+
+        if (result.matchedCount === 0) {
+            return res.status(404).send({
+                message: "Order not found or it cannot be cancelled.",
+            });
+        }
+
+        res.send({
+            message: "Order cancelled successfully!",
+        });
+
+    } catch (error) {
+        console.error("Cancel Customer Order Error:", error);
+
+        res.status(500).send({
+            message: "Failed to cancel order.",
+        });
+    }
+});
+
 
 // App Listener \\
 app.listen(PORT, () => {
