@@ -313,6 +313,41 @@ app.patch("/orders/:id/cancel", async (req, res) => {
     }
 });
 
+// Get Customers or Vendors
+app.get("/admin/users", async (req, res) => {
+    try {
+        const { role, search } = req.query;
+
+        if (!["customer", "vendor"].includes(role)) {
+            return res.status(400).send({
+                message: "Invalid user role.",
+            });
+        }
+
+        const query = { role };
+
+        if (search) {
+            query.$or = [
+                { name: { $regex: search, $options: "i" } },
+                { email: { $regex: search, $options: "i" } },
+            ];
+        }
+
+        const result = await users
+            .find(query)
+            .project({ password: 0 })
+            .sort({ createdAt: -1 })
+            .toArray();
+
+        res.send(result);
+    } catch (error) {
+        console.error("Get Admin Users Error:", error);
+        res.status(500).send({
+            message: "Failed to fetch users.",
+        });
+    }
+});
+
 
 // App Listener \\
 app.listen(PORT, () => {
