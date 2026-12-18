@@ -398,7 +398,7 @@ app.get("/admin/users", async (req, res) => {
 });
 
 
-// Get All Menu Items for Admin
+// Get All Menu Items (For Admin) \\
 app.get("/admin/menu-items", async (req, res) => {
     try {
         const { search, status } = req.query;
@@ -431,7 +431,8 @@ app.get("/admin/menu-items", async (req, res) => {
 });
 
 
-// =======================================ADMIN OPERARION API================================\\
+// ====================================ADMIN OPERARIONS API================================\\
+
 // Update User Block Status \\
 app.patch("/admin/users/:id/block", async (req, res) => {
     try {
@@ -476,8 +477,73 @@ app.patch("/admin/users/:id/block", async (req, res) => {
     }
 });
 
+// Update Menu Item Status (By Admin) \\
+app.patch("/admin/menu-items/:id/status", async (req, res) => {
+    try {
+        const { id } = req.params;
+        const { status } = req.body;
 
+        const allowedStatuses = [
+            "pending",
+            "approved",
+            "rejected",
+            "inactive",
+        ];
 
+        if (!ObjectId.isValid(id)) {
+            return res.status(400).send({ message: "Invalid menu item ID." });
+        }
+
+        if (!allowedStatuses.includes(status)) {
+            return res.status(400).send({ message: "Invalid menu item status." });
+        }
+
+        const result = await menuItems.updateOne(
+            { _id: new ObjectId(id) },
+            {
+                $set: {
+                    status,
+                    updatedAt: new Date(),
+                },
+            }
+        );
+
+        if (!result.matchedCount) {
+            return res.status(404).send({ message: "Menu item not found." });
+        }
+
+        res.send({ message: `Menu item ${status} successfully.` });
+    } catch (error) {
+        res.status(500).send({
+            message: "Failed to update menu item status.",
+        });
+    }
+});
+
+// Delete Menu Item (By Admin) \\
+app.delete("/admin/menu-items/:id", async (req, res) => {
+    try {
+        const { id } = req.params;
+
+        if (!ObjectId.isValid(id)) {
+            return res.status(400).send({ message: "Invalid menu item ID." });
+        }
+
+        const result = await menuItems.deleteOne({
+            _id: new ObjectId(id),
+        });
+
+        if (!result.deletedCount) {
+            return res.status(404).send({ message: "Menu item not found." });
+        }
+
+        res.send({ message: "Menu item deleted successfully." });
+    } catch (error) {
+        res.status(500).send({
+            message: "Failed to delete menu item.",
+        });
+    }
+});
 
 // App Listener \\
 app.listen(PORT, () => {
