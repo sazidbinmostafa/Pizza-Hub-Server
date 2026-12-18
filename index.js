@@ -341,20 +341,20 @@ app.get("/admin/stats", async (req, res) => {
         const totalCustomers = await users.countDocuments({ role: "customer" });
 
         const totalMenuItems = await menuItems.countDocuments();
-        const pendingMenuItems = await menuItems.countDocuments({
-            status: "pending",
-        });
+        const pendingMenuItems = await menuItems.countDocuments({status: "pending"});
 
         const totalTransactions = await transactions.countDocuments();
 
-        res.send({
+        const result = {
             totalUsers,
             totalVendors,
             totalCustomers,
             totalMenuItems,
             pendingMenuItems,
             totalTransactions,
-        });
+        }
+
+        res.send(result);
     } catch (error) {
         res.status(500).send({
             message: "Failed to load dashboard statistics.",
@@ -397,6 +397,41 @@ app.get("/admin/users", async (req, res) => {
     }
 });
 
+
+// Get All Menu Items for Admin
+app.get("/admin/menu-items", async (req, res) => {
+    try {
+        const { search, status } = req.query;
+
+        const query = {};
+
+        if (status && status !== "all") {
+            query.status = status;
+        }
+
+        if (search) {
+            query.$or = [
+                { itemName: { $regex: search, $options: "i" } },
+                { category: { $regex: search, $options: "i" } },
+                { location: { $regex: search, $options: "i" } },
+            ];
+        }
+
+        const result = await menuItems
+            .find(query)
+            .sort({ createdAt: -1 })
+            .toArray();
+
+        res.send(result);
+    } catch (error) {
+        res.status(500).send({
+            message: "Failed to load menu items.",
+        });
+    }
+});
+
+
+// =======================================ADMIN OPERARION API================================\\
 // Update User Block Status \\
 app.patch("/admin/users/:id/block", async (req, res) => {
     try {
@@ -440,6 +475,8 @@ app.patch("/admin/users/:id/block", async (req, res) => {
         });
     }
 });
+
+
 
 
 // App Listener \\
