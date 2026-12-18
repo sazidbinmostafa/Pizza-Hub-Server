@@ -562,25 +562,25 @@ app.get("/admin/transactions", async (req, res) => {
             .sort({ createdAt: -1 })
             .toArray();
 
-        const transactionList = await Promise.all(
-            result.map(async (transaction) => {
-                const vendor = await users.findOne(
-                    { _id: transaction.vendorId },
-                    {
-                        projection: {
-                            name: 1,
-                            email: 1,
-                            image: 1,
-                        },
-                    }
-                );
+        const transactionList = [];
 
-                return {
-                    ...transaction,
-                    vendor,
-                };
-            })
-        );
+        for (const transaction of result) {
+            const vendor = await users.findOne(
+                { _id: transaction.vendorId },
+                {
+                    projection: {
+                        name: 1,
+                        email: 1,
+                        image: 1,
+                    },
+                }
+            );
+
+            transactionList.push({
+                ...transaction,
+                vendor,
+            });
+        }
 
         res.send(transactionList);
     } catch (error) {
