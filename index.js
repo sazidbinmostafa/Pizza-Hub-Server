@@ -36,12 +36,21 @@ const transactions = db.collection("transactions");
 app.get("/", (req, res) => {
     res.send("Hello World!")
 })
+
+// ============================================================================================= \\
+                                        // PUBLIC API \\
+// ============================================================================================= \\
+
 // Get All Menu Items \\
 app.get("/menu-items", async (req, res) => {
     const cursor = await menuItems.find();
     const result = await cursor.toArray();
     res.send(result)
 })
+
+// ============================================================================================= \\
+                                    // VENDOR RELATED API \\
+// ============================================================================================= \\
 
 // POST A Menu Item \\
 app.post("/menu-items", async (req, res) => {
@@ -63,7 +72,7 @@ app.get("/menu-items/:id", async (req, res) => {
 
         const menuItem = await menuItems.findOne({
             _id: new ObjectId(id),
-            status: "pending",
+            status: "approved",
         });
 
         if (!menuItem) {
@@ -162,20 +171,6 @@ app.get("/vendors/me", async (req, res) => {
     }
 });
 
-// Get Restaurant(Vendor) Public Profile
-app.get("/vendor/:id", async (req, res) => {
-    try {
-        const { id } = req.params;
-        const result = await vendors.findOne({vendorId: id});
-        console.log(result)
-        res.send(result);
-    } catch (error) {
-        console.error(error);
-        res.status(500).send({
-            message: "Failed to fetch restaurant profile.",
-        });
-    }
-});
 
 // Create / Update Restaurant Profile
 app.patch("/vendors/me", async (req, res) => {
@@ -204,6 +199,25 @@ app.patch("/vendors/me", async (req, res) => {
 
         res.status(500).send({
             message: "Failed to save restaurant profile.",
+        });
+    }
+});
+
+
+// ============================================================================================= \\
+                                    // Customer Related API \\
+// ============================================================================================= \\
+// Get Restaurant(Vendor) Public Profile \\
+app.get("/vendor/:id", async (req, res) => {
+    try {
+        const { id } = req.params;
+        const result = await vendors.findOne({vendorId: id});
+        console.log(result)
+        res.send(result);
+    } catch (error) {
+        console.error(error);
+        res.status(500).send({
+            message: "Failed to fetch restaurant profile.",
         });
     }
 });
@@ -313,7 +327,42 @@ app.patch("/orders/:id/cancel", async (req, res) => {
     }
 });
 
-// Get Customers or Vendors
+// ============================================================================================= \\
+                                        // ADMIN  API \\
+// ============================================================================================= \\
+// Admin Dashboard Statistics \\
+app.get("/admin/stats", async (req, res) => {
+    try {
+        const totalUsers = await users.countDocuments({
+            role: { $in: ["customer", "vendor"] },
+        });
+
+        const totalVendors = await users.countDocuments({ role: "vendor" });
+        const totalCustomers = await users.countDocuments({ role: "customer" });
+
+        const totalMenuItems = await menuItems.countDocuments();
+        const pendingMenuItems = await menuItems.countDocuments({
+            status: "pending",
+        });
+
+        const totalTransactions = await transactions.countDocuments();
+
+        res.send({
+            totalUsers,
+            totalVendors,
+            totalCustomers,
+            totalMenuItems,
+            pendingMenuItems,
+            totalTransactions,
+        });
+    } catch (error) {
+        res.status(500).send({
+            message: "Failed to load dashboard statistics.",
+        });
+    }
+});
+
+// Get Customers or Vendors \\
 app.get("/admin/users", async (req, res) => {
     try {
         const { role, search } = req.query;
@@ -348,7 +397,7 @@ app.get("/admin/users", async (req, res) => {
     }
 });
 
-// Update User Block Status
+// Update User Block Status \\
 app.patch("/admin/users/:id/block", async (req, res) => {
     try {
         const { id } = req.params;
