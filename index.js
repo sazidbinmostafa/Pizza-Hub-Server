@@ -41,12 +41,21 @@ app.get("/", (req, res) => {
                                         // PUBLIC API \\
 // ============================================================================================= \\
 
-// Get All Menu Items \\
+// Get Approved Menu Items \\
 app.get("/menu-items", async (req, res) => {
-    const cursor = await menuItems.find();
-    const result = await cursor.toArray();
-    res.send(result)
-})
+    try {
+        const result = await menuItems
+            .find({ status: "approved" })
+            .sort({ createdAt: -1 })
+            .toArray();
+
+        res.send(result);
+    } catch (error) {
+        res.status(500).send({
+            message: "Failed to load menu items.",
+        });
+    }
+});
 
 // ============================================================================================= \\
                                     // VENDOR RELATED API \\
@@ -544,6 +553,44 @@ app.delete("/admin/menu-items/:id", async (req, res) => {
         });
     }
 });
+// ============================Transactions Related API==============================\\
+// Get All Transactions for Admin
+app.get("/admin/transactions", async (req, res) => {
+    try {
+        const result = await transactions
+            .find({})
+            .sort({ createdAt: -1 })
+            .toArray();
+
+        const transactionList = await Promise.all(
+            result.map(async (transaction) => {
+                const vendor = await users.findOne(
+                    { _id: transaction.vendorId },
+                    {
+                        projection: {
+                            name: 1,
+                            email: 1,
+                            image: 1,
+                        },
+                    }
+                );
+
+                return {
+                    ...transaction,
+                    vendor,
+                };
+            })
+        );
+
+        res.send(transactionList);
+    } catch (error) {
+        res.status(500).send({
+            message: "Failed to load transactions.",
+        });
+    }
+});
+
+
 
 // App Listener \\
 app.listen(PORT, () => {
