@@ -60,30 +60,6 @@ app.get("/menu-items", async (req, res) => {
 // ============================================================================================= \\
                                     // VENDOR RELATED API \\
 // ============================================================================================= \\
-app.get("/vendor/menu-items", async (req, res) => {
-    try {
-        const { vendorId } = req.query;
-
-        if (!vendorId) {
-            return res.status(400).send({
-                message: "Vendor ID is required.",
-            });
-        }
-
-        const result = await menuItems
-            .find({ vendorId: vendorId })
-            .sort({ createdAt: -1 })
-            .toArray();
-
-        res.send(result);
-    } catch (error) {
-        console.error(error);
-
-        res.status(500).send({
-            message: "Failed to fetch vendor menu items.",
-        });
-    }
-});
 
 // POST A Menu Item \\
 app.post("/menu-items", async (req, res) => {
@@ -191,6 +167,130 @@ app.patch("/menu-items/:id", async (req, res) => {
 
         res.status(500).send({
             message: "Failed to update menu item.",
+        });
+    }
+});
+
+// Get Menu Items (For Vendors) \\
+app.get("/vendor/menu-items", async (req, res) => {
+    try {
+        const { vendorId } = req.query;
+
+        if (!vendorId) {
+            return res.status(400).send({
+                message: "Vendor ID is required.",
+            });
+        }
+
+        const result = await menuItems
+            .find({ vendorId: vendorId })
+            .sort({ createdAt: -1 })
+            .toArray();
+
+        res.send(result);
+    } catch (error) {
+        console.error(error);
+
+        res.status(500).send({
+            message: "Failed to fetch vendor menu items.",
+        });
+    }
+});
+// Update Items Active Status \\
+app.patch("/vendor/menu-items/:id/status", async (req, res) => {
+    try {
+        const { id } = req.params;
+        const { vendorId, status } = req.body;
+
+        if (!ObjectId.isValid(id)) {
+            return res.status(400).send({
+                message: "Invalid menu item ID.",
+            });
+        }
+
+        if (!vendorId) {
+            return res.status(400).send({
+                message: "Vendor ID is required.",
+            });
+        }
+
+        if (!["approved", "inactive"].includes(status)) {
+            return res.status(400).send({
+                message: "Invalid status.",
+            });
+        }
+
+        const result = await menuItems.updateOne(
+            {
+                _id: new ObjectId(id),
+                vendorId: vendorId,
+                status: { $in: ["approved", "inactive"] },
+            },
+            {
+                $set: {
+                    status,
+                    updatedAt: new Date(),
+                },
+            }
+        );
+
+        if (result.matchedCount === 0) {
+            return res.status(404).send({
+                message: "Menu item not found or cannot be updated.",
+            });
+        }
+
+        res.send({
+            message: "Menu item status updated successfully.",
+            status,
+        });
+    } catch (error) {
+        console.error(error);
+
+        res.status(500).send({
+            message: "Failed to update menu item status.",
+        });
+    }
+});
+
+// Delete Vendor Menu Item \\
+app.delete("/vendor/menu-items/:id", async (req, res) => {
+    try {
+        const { id } = req.params;
+        const { vendorId } = req.query;
+
+        if (!ObjectId.isValid(id)) {
+            return res.status(400).send({
+                message: "Invalid menu item ID.",
+            });
+        }
+
+        if (!vendorId) {
+            return res.status(400).send({
+                message: "Vendor ID is required.",
+            });
+        }
+
+        const result = await menuItems.deleteOne({
+            _id: new ObjectId(id),
+            vendorId: vendorId,
+        });
+
+        if (result.deletedCount === 0) {
+            return res.status(404).send({
+                message: "Menu item not found or you are not authorized to delete it.",
+            });
+        }
+
+        res.send({
+            message: "Menu item deleted successfully.",
+            deletedCount: result.deletedCount,
+        });
+    } catch (error) {
+        console.error("Delete vendor menu item:", error);
+
+        res.status(500).send({
+            message: "Failed to delete menu item.",
         });
     }
 });
