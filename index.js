@@ -348,6 +348,50 @@ app.get("/admin/users", async (req, res) => {
     }
 });
 
+// Update User Block Status
+app.patch("/admin/users/:id/block", async (req, res) => {
+    try {
+        const { id } = req.params;
+        const { isBlocked } = req.body;
+
+        if (!["true", "false"].includes(String(isBlocked))) {
+            return res.status(400).send({
+                message: "Invalid block status.",
+            });
+        }
+
+        const result = await users.updateOne(
+            {
+                _id: id,
+                role: { $in: ["customer", "vendor"] },
+            },
+            {
+                $set: {
+                    isBlocked: Boolean(isBlocked),
+                    updatedAt: new Date(),
+                },
+            }
+        );
+
+        if (result.matchedCount === 0) {
+            return res.status(404).send({
+                message: "User not found.",
+            });
+        }
+
+        res.send({
+            message: isBlocked
+                ? "User blocked successfully."
+                : "User unblocked successfully.",
+        });
+    } catch (error) {
+        console.error("Update User Block Status Error:", error);
+        res.status(500).send({
+            message: "Failed to update user status.",
+        });
+    }
+});
+
 
 // App Listener \\
 app.listen(PORT, () => {
