@@ -60,11 +60,43 @@ app.get("/menu-items", async (req, res) => {
 // ============================================================================================= \\
                                     // VENDOR RELATED API \\
 // ============================================================================================= \\
+app.get("/vendor/menu-items", async (req, res) => {
+    try {
+        const { vendorId } = req.query;
+
+        if (!vendorId) {
+            return res.status(400).send({
+                message: "Vendor ID is required.",
+            });
+        }
+
+        const result = await menuItems
+            .find({ vendorId: vendorId })
+            .sort({ createdAt: -1 })
+            .toArray();
+
+        res.send(result);
+    } catch (error) {
+        console.error(error);
+
+        res.status(500).send({
+            message: "Failed to fetch vendor menu items.",
+        });
+    }
+});
 
 // POST A Menu Item \\
 app.post("/menu-items", async (req, res) => {
-    const newItem = req.body;
-    const result = await menuItems.insertOne(newItem);
+    const menuItem = {
+            ...req.body,
+            createdAt: new Date().toLocaleDateString("en-US", {
+                month: "2-digit",
+                day: "2-digit",
+                year: "numeric",
+                timeZone: "Asia/Dhaka",
+            }),
+        };
+    const result = await menuItems.insertOne(menuItem);
     res.send(result);
 })
 
@@ -456,7 +488,7 @@ app.patch("/admin/users/:id/block", async (req, res) => {
 
         const result = await users.updateOne(
             {
-                _id: id,
+                _id: new ObjectId(id),
                 role: { $in: ["customer", "vendor"] },
             },
             {
