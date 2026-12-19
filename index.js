@@ -38,7 +38,7 @@ app.get("/", (req, res) => {
 })
 
 // ============================================================================================= \\
-                                        // PUBLIC API \\
+// PUBLIC API \\
 // ============================================================================================= \\
 
 // Get Approved Menu Items \\
@@ -58,28 +58,39 @@ app.get("/menu-items", async (req, res) => {
 });
 
 // ============================================================================================= \\
-                                    // VENDOR RELATED API \\
+// VENDOR RELATED API \\
 // ============================================================================================= \\
 
 // POST A Menu Item \\
 app.post("/menu-items", async (req, res) => {
     const menuItem = {
-            ...req.body,
-            createdAt: new Date().toLocaleDateString("en-US", {
-                month: "2-digit",
-                day: "2-digit",
-                year: "numeric",
-                timeZone: "Asia/Dhaka",
-            }),
-        };
+        ...req.body,
+        createdAt: new Date().toLocaleDateString("en-US", {
+            month: "2-digit",
+            day: "2-digit",
+            year: "numeric",
+            timeZone: "Asia/Dhaka",
+        }),
+    };
     const result = await menuItems.insertOne(menuItem);
     res.send(result);
 })
 
-// Get A Menu Item \\
-app.get("/menu-items/:id", async (req, res) => {
+// Get Vendor Menu Items Count \\
+app.get("/menu-items/count", async (req, res)=>{
+    const query = {};
+    if(req.query.vendorId){
+        query.vendorId = req.query.vendorId
+    }
+    const result = await menuItems.countDocuments(query)
+    res.send({count: result})
+})
+
+// Get A Menu Item By Vendor \\
+app.get("/vendor/menu-items/:id", async (req, res) => {
     try {
         const { id } = req.params;
+        const { vendorId } = req.query;
 
         if (!ObjectId.isValid(id)) {
             return res.status(400).send({
@@ -87,21 +98,20 @@ app.get("/menu-items/:id", async (req, res) => {
             });
         }
 
-        const menuItem = await menuItems.findOne({
-            _id: new ObjectId(id),
-            status: "approved",
-        });
-
-        if (!menuItem) {
-            return res.status(404).send({
-                message: "Menu item not found.",
+        if (!vendorId) {
+            return res.status(400).send({
+                message: "Vendor ID is required.",
             });
         }
 
+        const menuItem = await menuItems.findOne({
+            _id: new ObjectId(id),
+            vendorId: vendorId,
+        });
 
-        res.send(menuItem)
+        res.send(menuItem);
     } catch (error) {
-        console.error("Get Menu Item Details Error:", error);
+        console.error("Get Vendor Menu Item Details Error:", error);
 
         res.status(500).send({
             message: "Failed to load menu item details.",
@@ -111,7 +121,7 @@ app.get("/menu-items/:id", async (req, res) => {
 
 
 // Update A Menu Item \\
-app.patch("/menu-items/:id", async (req, res) => {
+app.patch("/vendor/menu-items/:id", async (req, res) => {
     try {
         const { id } = req.params;
         const {
@@ -258,6 +268,7 @@ app.delete("/vendor/menu-items/:id", async (req, res) => {
     try {
         const { id } = req.params;
         const { vendorId } = req.query;
+        console.log(id)
 
         if (!ObjectId.isValid(id)) {
             return res.status(400).send({
@@ -302,8 +313,7 @@ app.get("/vendors/me", async (req, res) => {
     try {
         const { vendorId } = req.query;
         const result = await vendors.findOne({ vendorId });
-
-        res.send(result);
+        res.status(200).json(result);
     } catch (error) {
         console.error(error);
         res.status(500).send({
@@ -346,13 +356,47 @@ app.patch("/vendors/me", async (req, res) => {
 
 
 // ============================================================================================= \\
-                                    // Customer Related API \\
+// Customer Related API \\
 // ============================================================================================= \\
+
+
+// Get A Menu Item\\
+app.get("/menu-items/:id", async (req, res) => {
+    try {
+        const { id } = req.params;
+
+        if (!ObjectId.isValid(id)) {
+            return res.status(400).send({
+                message: "Invalid menu item ID.",
+            });
+        }
+
+        const menuItem = await menuItems.findOne({
+            _id: new ObjectId(id),
+            status: "approved",
+        });
+
+        if (!menuItem) {
+            return res.status(404).send({
+                message: "Menu item not found.",
+            });
+        }
+
+
+        res.send(menuItem)
+    } catch (error) {
+        console.error("Get Menu Item Details Error:", error);
+
+        res.status(500).send({
+            message: "Failed to load menu item details.",
+        });
+    }
+});
 // Get Restaurant(Vendor) Public Profile \\
 app.get("/vendor/:id", async (req, res) => {
     try {
         const { id } = req.params;
-        const result = await vendors.findOne({vendorId: id});
+        const result = await vendors.findOne({ vendorId: id });
         console.log(result)
         res.send(result);
     } catch (error) {
@@ -469,7 +513,7 @@ app.patch("/orders/:id/cancel", async (req, res) => {
 });
 
 // ============================================================================================= \\
-                                        // ADMIN  API \\
+// ADMIN  API \\
 // ============================================================================================= \\
 // Admin Dashboard Statistics \\
 app.get("/admin/stats", async (req, res) => {
@@ -482,7 +526,7 @@ app.get("/admin/stats", async (req, res) => {
         const totalCustomers = await users.countDocuments({ role: "customer" });
 
         const totalMenuItems = await menuItems.countDocuments();
-        const pendingMenuItems = await menuItems.countDocuments({status: "pending"});
+        const pendingMenuItems = await menuItems.countDocuments({ status: "pending" });
 
         const totalTransactions = await transactions.countDocuments();
 
