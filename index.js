@@ -309,6 +309,37 @@ app.delete("/vendor/menu-items/:id", async (req, res) => {
 });
 
 
+// Get Customer Orders for Vendor\\
+app.get("/vendor/orders", async (req, res) => {
+    try {
+        const { vendorId } = req.query;
+
+        if (!vendorId) {
+            return res.status(400).send({
+                success: false,
+                message: "Vendor ID is required.",
+            });
+        }
+
+        const result = await orders
+            .find({ vendorId: String(vendorId) })
+            .sort({ createdAt: -1 })
+            .toArray();
+
+        res.status(200).send(result);
+    } catch (error) {
+        console.error("Get Vendor Orders Error:", error);
+
+        res.status(500).send({
+            success: false,
+            message: "Failed to load vendor orders.",
+        });
+    }
+});
+
+
+
+
 
 // Get Restaurant(Vendor) Profile
 app.get("/vendors/me", async (req, res) => {
@@ -461,6 +492,166 @@ app.get("/orders", async (req, res) => {
     }
 });
 
+// Place Customer Order \\
+app.post("/orders", async (req, res) => {
+    try {
+        const {
+            customerId,
+            itemId,
+            deliveryDate,
+            deliveryAddress,
+            message,
+        } = req.body;
+
+        // Validate required fields
+        if (!customerId || !itemId || !deliveryDate || !deliveryAddress?.trim()) {
+            return res.status(400).send({
+                success: false,
+                message: "Please provide all required order information.",
+            });
+        }
+
+        if (!ObjectId.isValid(itemId)) {
+            return res.status(400).send({
+                success: false,
+                message: "Invalid menu item ID.",
+            });
+        }
+
+        // Validate delivery date format
+        if (
+            typeof deliveryDate !== "string" ||
+            !/^\d{4}-\d{2}-\d{2}$/.test(deliveryDate) ||
+            new Date(`${deliveryDate}T00:00:00`).toISOString().slice(0, 10) !== deliveryDate
+        ) {
+            return res.status(400).send({
+                success: false,
+                message: "Invalid delivery date.",
+            });
+        }
+
+        // Find customer
+        const customerQuery = ObjectId.isValid(String(customerId))
+            ? { _id: new ObjectId(String(customerId)) }
+            : { _id: customerId };
+
+        const customer = await users.findOne(customerQuery);
+
+        if (!customer) {
+            return res.status(404).send({
+                success: false,
+                message: "Customer not found.",
+            });
+        }
+
+        if (customer.role !== "customer" && customer.role !== "vendor") {
+            return res.status(403).send({
+                success: false,
+                message: "Only customers can place orders.",
+            });
+        }
+
+        if (customer.isBlocked) {
+            return res.status(403).send({
+                success: false,
+                message: "Your account is blocked from placing orders.",
+            });
+        }
+
+        // Find approved menu item
+        const menuItem = await menuItems.findOne({
+            _id: new ObjectId(itemId),
+            status: "approved",
+        });
+
+        if (!menuItem) {
+            return res.status(404).send({
+                success: false,
+                message: "This menu item is unavailable.",
+            });
+        }
+
+        // Automatically detect vendor
+        const vendorId = String(menuItem.vendorId);
+
+        // Prevent vendors from ordering their own items
+        if (String(customerId) === vendorId) {
+            return res.status(403).send({
+                success: false,
+                message: "You cannot order your own menu items.",
+            });
+        }
+
+        // Prevent duplicate active orders for the same item and date
+        const existingOrder = await orders.findOne({
+            customerId: String(customerId),
+            itemId: String(menuItem._id),
+            deliveryDate,
+            status: { $in: ["pending", "accepted"] },
+        });
+
+        if (existingOrder) {
+            return res.status(409).send({
+                success: false,
+                message: "You already have an active order for this item on this delivery date.",
+            });
+        }
+
+        // Get vendor profile for snapshot information
+        const vendor = await vendors.findOne({ vendorId });
+
+        // Create order
+        const newOrder = {
+            customerId: String(customerId),
+            customerName: customer.name,
+            customerEmail: customer.email,
+            customerImage: customer.image || "",
+
+            vendorId,
+            vendorName:
+                vendor?.businessName ||
+                vendor?.restaurantName ||
+                menuItem.vendorName ||
+                "",
+
+            itemId: String(menuItem._id),
+            itemName: menuItem.itemName,
+            itemCategory: menuItem.category,
+            itemImage:
+                Array.isArray(menuItem.images)
+                    ? menuItem.images[0] || ""
+                    : menuItem.image || "",
+            itemPrice: Number(menuItem.price),
+
+            deliveryDate,
+            deliveryAddress: deliveryAddress.trim(),
+            message: typeof message === "string" ? message.trim() : "",
+
+            status: "pending",
+            createdAt: new Date(),
+        };
+
+        const result = await orders.insertOne(newOrder);
+
+        res.status(201).send({
+            success: true,
+            message: "Your order has been placed successfully!",
+            orderId: result.insertedId,
+            order: {
+                ...newOrder,
+                _id: result.insertedId,
+            },
+        });
+
+    } catch (error) {
+        console.error("Place Order Error:", error);
+
+        res.status(500).send({
+            success: false,
+            message: "Failed to place your order. Please try again.",
+        });
+    }
+});
 // Cancel Customer Order \\
 app.patch("/orders/:id/cancel", async (req, res) => {
     try {
@@ -515,7 +706,7 @@ app.patch("/orders/:id/cancel", async (req, res) => {
 });
 
 // ============================================================================================= \\
-                                        // ADMIN  API \\
+// ADMIN  API \\
 // ============================================================================================= \\
 // Admin Dashboard Statistics \\
 app.get("/admin/stats", async (req, res) => {
@@ -770,7 +961,7 @@ app.get("/admin/transactions", async (req, res) => {
 
 
 //============================================================================\\
-                        // Transactions Related API \\
+// Transactions Related API \\
 //============================================================================\\
 app.post("/payments/checkout-verify", async (req, res) => {
     const { sessionId } = req.body;
@@ -819,7 +1010,7 @@ app.patch("/vendor/premium", async (req, res) => {
         const transactionExists = await transactions.findOne({ vendorId })
         if (transactionExists) {
             const result = await vendors.updateOne(
-                {vendorId},
+                { vendorId },
                 {
                     $set: {
                         isPremium: true
@@ -828,13 +1019,13 @@ app.patch("/vendor/premium", async (req, res) => {
             )
             res.send(result)
         }
-        else{
-            res.send({success: false, message: "Invalid Payment Session"})
+        else {
+            res.send({ success: false, message: "Invalid Payment Session" })
         }
 
-    }catch(error){
+    } catch (error) {
         console.log(error)
-        res.send({success: false, error})
+        res.send({ success: false, error })
     }
 
 })
