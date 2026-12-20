@@ -2,9 +2,11 @@ import express from "express"
 import cors from "cors"
 import { MongoClient, ObjectId } from "mongodb"
 import "dotenv/config"
+import Stripe from "stripe"
 
 const app = express();
 const PORT = process.env.PORT || 5000;
+const stripe = new Stripe(process.env.STRIPE_SECRET_KEY)
 
 // Middleware \\
 app.use(cors());
@@ -77,13 +79,13 @@ app.post("/menu-items", async (req, res) => {
 })
 
 // Get Vendor Menu Items Count \\
-app.get("/menu-items/count", async (req, res)=>{
+app.get("/menu-items/count", async (req, res) => {
     const query = {};
-    if(req.query.vendorId){
+    if (req.query.vendorId) {
         query.vendorId = req.query.vendorId
     }
     const result = await menuItems.countDocuments(query)
-    res.send({count: result})
+    res.send({ count: result })
 })
 
 // Get A Menu Item By Vendor \\
@@ -513,7 +515,7 @@ app.patch("/orders/:id/cancel", async (req, res) => {
 });
 
 // ============================================================================================= \\
-// ADMIN  API \\
+                                        // ADMIN  API \\
 // ============================================================================================= \\
 // Admin Dashboard Statistics \\
 app.get("/admin/stats", async (req, res) => {
@@ -729,7 +731,7 @@ app.delete("/admin/menu-items/:id", async (req, res) => {
         });
     }
 });
-// ============================Transactions Related API==============================\\
+// ============================Transactions Related API For Admin==============================\\
 // Get All Transactions for Admin
 app.get("/admin/transactions", async (req, res) => {
     try {
@@ -766,6 +768,76 @@ app.get("/admin/transactions", async (req, res) => {
     }
 });
 
+
+//============================================================================\\
+                        // Transactions Related API \\
+//============================================================================\\
+app.post("/payments/checkout-verify", async (req, res) => {
+    const { sessionId } = req.body;
+
+    const existingSession = await transactions.findOne({ sessionId })
+    if (existingSession) {
+        return res.send({ success: false, message: "Payment Already Verified" })
+    }
+
+    const session = await stripe.checkout.sessions.retrieve(sessionId)
+    const { status,
+        payment_status,
+        payment_intent,
+        customer_email,
+        metadata } = session;
+    const vendorId = metadata.userId;
+
+    if (status === "complete" && payment_status === "paid") {
+        const transaction = {
+            sessionId,
+            status,
+            payment_status,
+            customer_email,
+            vendorId,
+            paymentDate: new Date(),
+            trxId: payment_intent,
+
+        }
+        const result = await transactions.insertOne(transaction)
+
+        res.send({ success: true, result })
+    }
+    else {
+        res.send({ success: false, message: "Payment Verification Failed" })
+    }
+})
+
+app.patch("/vendor/premium", async (req, res) => {
+
+    const { vendorId } = req.body;
+    if (!ObjectId.isValid(vendorId)) {
+        return res.status(400).send({ message: "Invalid vendor ID." });
+    }
+    console.log(vendorId)
+    try {
+        const transactionExists = await transactions.findOne({ vendorId })
+        if (transactionExists) {
+            const result = await vendors.updateOne(
+                {vendorId},
+                {
+                    $set: {
+                        isPremium: true
+                    }
+                }
+            )
+            res.send(result)
+        }
+        else{
+            res.send({success: false, message: "Invalid Payment Session"})
+        }
+
+    }catch(error){
+        console.log(error)
+        res.send({success: false, error})
+    }
+
+})
 
 
 // App Listener \\
