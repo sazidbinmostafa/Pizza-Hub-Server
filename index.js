@@ -337,7 +337,85 @@ app.get("/vendor/orders", async (req, res) => {
     }
 });
 
+// Accept / Reject Customer Order \\
+app.patch("/vendor/orders/:id", async (req, res) => {
+    try {
+        const { id } = req.params;
+        const { vendorId, status } = req.body;
 
+        // Validate order ID
+        if (!ObjectId.isValid(id)) {
+            return res.status(400).send({
+                success: false,
+                message: "Invalid order ID.",
+            });
+        }
+
+        // Validate vendor ID
+        if (!vendorId) {
+            return res.status(400).send({
+                success: false,
+                message: "Vendor ID is required.",
+            });
+        }
+
+        // Only accept or reject
+        if (!["accepted", "rejected"].includes(status)) {
+            return res.status(400).send({
+                success: false,
+                message: "Invalid order status.",
+            });
+        }
+
+        // Update only this vendor's pending order
+        const result = await orders.updateOne(
+            {
+                _id: new ObjectId(id),
+                vendorId: String(vendorId),
+                status: "pending",
+            },
+            {
+                $set: {
+                    status,
+                    updatedAt: new Date(),
+                },
+            }
+        );
+
+        if (result.matchedCount === 0) {
+            const existingOrder = await orders.findOne({
+                _id: new ObjectId(id),
+                vendorId: String(vendorId),
+            });
+
+            if (!existingOrder) {
+                return res.status(404).send({
+                    success: false,
+                    message: "Order not found or you are not authorized to modify it.",
+                });
+            }
+
+            return res.status(409).send({
+                success: false,
+                message: "This order has already been processed.",
+            });
+        }
+
+        res.status(200).send({
+            success: true,
+            message: `Order ${status} successfully!`,
+            status,
+        });
+
+    } catch (error) {
+        console.error("Update Vendor Order Error:", error);
+
+        res.status(500).send({
+            success: false,
+            message: "Failed to update order.",
+        });
+    }
+});
 
 
 
@@ -496,8 +574,9 @@ app.get("/orders", async (req, res) => {
 app.post("/orders", async (req, res) => {
     try {
         const {
-            customerId,
             itemId,
+            customerId,
+            customerInfo,
             deliveryDate,
             deliveryAddress,
             message,
@@ -518,17 +597,6 @@ app.post("/orders", async (req, res) => {
             });
         }
 
-        // Validate delivery date format
-        if (
-            typeof deliveryDate !== "string" ||
-            !/^\d{4}-\d{2}-\d{2}$/.test(deliveryDate) ||
-            new Date(`${deliveryDate}T00:00:00`).toISOString().slice(0, 10) !== deliveryDate
-        ) {
-            return res.status(400).send({
-                success: false,
-                message: "Invalid delivery date.",
-            });
-        }
 
         // Find customer
         const customerQuery = ObjectId.isValid(String(customerId))
@@ -602,34 +670,33 @@ app.post("/orders", async (req, res) => {
 
         // Create order
         const newOrder = {
-            customerId: String(customerId),
-            customerName: customer.name,
-            customerEmail: customer.email,
-            customerImage: customer.image || "",
-
+            itemId,
             vendorId,
-            vendorName:
-                vendor?.businessName ||
-                vendor?.restaurantName ||
-                menuItem.vendorName ||
-                "",
-
-            itemId: String(menuItem._id),
-            itemName: menuItem.itemName,
-            itemCategory: menuItem.category,
-            itemImage:
-                Array.isArray(menuItem.images)
-                    ? menuItem.images[0] || ""
-                    : menuItem.image || "",
-            itemPrice: Number(menuItem.price),
-
+            customerId,
+            customer: {
+                name: customerInfo.name,
+                email: customerInfo.email,
+                image: customerInfo.image,
+                phone: customerInfo.phone,
+            },
             deliveryDate,
-            deliveryAddress: deliveryAddress.trim(),
-            message: typeof message === "string" ? message.trim() : "",
+            deliveryAddress,
+            message,
 
             status: "pending",
             createdAt: new Date(),
-        };
+
+            item: {
+                name: menuItem.itemName,
+                image: menuItem.image,
+                category: menuItem.category,
+                price: menuItem.price,
+            },
+
+            vendor: {
+                businessName: vendor.businessName,
+            },
+        }
 
         const result = await orders.insertOne(newOrder);
 
@@ -809,6 +876,59 @@ app.get("/admin/menu-items", async (req, res) => {
 });
 
 
+// Get All Platform Orders (For Admin)
+app.get("/admin/orders", async (req, res) => {
+    try {
+        const allOrders = await orders
+            .find({})
+            .sort({ createdAt: -1 })
+            .toArray();
+
+        const result = [];
+
+        for (const order of allOrders) {
+            const customer = await users.findOne(
+                {
+                    _id: new ObjectId(order.customerId),
+                },
+                {
+                    projection: {
+                        name: 1,
+                        email: 1,
+                        image: 1,
+                    },
+                }
+            );
+
+            const vendor = await vendors.findOne({
+                vendorId: String(order.vendorId),
+            });
+
+            result.push({
+                ...order,
+                customer: order.customer || customer,
+                vendor: {
+                    ...order.vendor,
+                    businessName:
+                        vendor?.businessName ||
+                        order.vendor?.businessName ||
+                        "Unknown Vendor",
+                    email: vendor?.email || "",
+                },
+            });
+        }
+
+        res.send(result);
+    } catch (error) {
+        console.error("Get Admin Platform Orders Error:", error);
+
+        res.status(500).send({
+            message: "Failed to load platform orders.",
+        });
+    }
+});
+
+
 // ====================================ADMIN OPERARIONS API================================\\
 
 // Update User Block Status \\
@@ -975,6 +1095,8 @@ app.post("/payments/checkout-verify", async (req, res) => {
     const { status,
         payment_status,
         payment_intent,
+        amount_total,
+        currency,
         customer_email,
         metadata } = session;
     const vendorId = metadata.userId;
@@ -984,6 +1106,8 @@ app.post("/payments/checkout-verify", async (req, res) => {
             sessionId,
             status,
             payment_status,
+            amount: (amount_total/100),
+            currency,
             customer_email,
             vendorId,
             paymentDate: new Date(),
