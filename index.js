@@ -11,6 +11,7 @@ const stripe = new Stripe(process.env.STRIPE_SECRET_KEY)
 // Middleware \\
 app.use(cors());
 app.use(express.json());
+
 // ---------------------
 
 //====== MongoDB Connection ====== \\
@@ -28,11 +29,68 @@ const connectedClient = await connectToMongoDB();
 const db = connectedClient.db("PizzaHub");
 // Database Collections
 const users = db.collection("users");
+const session = db.collection("session");
 const vendors = db.collection("vendors");
 const menuItems = db.collection("menuItems");
 const orders = db.collection("orders");
 const transactions = db.collection("transactions");
 // -------------------------------------------------
+
+
+// Custom Middleware \\
+// Verify Token ---------------
+const verifyToken = async (req, res, next) => {
+    const authHeader = await req.headers.authorization;
+
+    if(!authHeader){
+        return res.status(401).send({message: "Unauthorized Access!"})
+    }
+    const token = authHeader.split(" ")[1];
+
+    if(!token){
+        return res.status(401).send({message: "Unauthorized Access!"})
+    }
+
+    const query = {token};
+    const authSession = await session.findOne(query)
+    if(!session){
+        return res.status(401).send({message: "Unauthorized Access!"})
+    }
+
+    const userId = authSession.userId;
+    
+    const userQuery = {_id : new ObjectId(userId)}
+    const user = await users.findOne(userQuery)
+
+    if(!user){
+        return res.status(401).send({message: "Unauthorized Access!"})
+    }
+
+    req.user = user;
+    next()
+}
+
+// Verify Customer ----
+const verifyCustomer = async(req, res, next) =>{
+    if(req.user.role !== "customer"){
+        res.status(403).send({message: "Forbidden Access!"})
+    }
+    next()
+}
+// Verify Vendor ----
+const verifyVendor = async(req, res, next) =>{
+    if(req.user.role !== "vendor"){
+        res.status(403).send({message: "Forbidden Access!"})
+    }
+    next()
+}
+// Verify Admin ----
+const verifyAdmin = async(req, res, next) =>{
+    if(req.user.role !== "admin"){
+        res.status(403).send({message: "Forbidden Access!"})
+    }
+    next()
+}
 
 // Root \\
 app.get("/", (req, res) => {
@@ -519,15 +577,9 @@ app.get("/vendor/:id", async (req, res) => {
 });
 
 // Get Customer Orders \\
-app.get("/orders", async (req, res) => {
+app.get("/orders", verifyToken, verifyCustomer, async (req, res) => {
     try {
         const { customerId } = req.query;
-
-        if (!customerId) {
-            return res.status(400).send({
-                message: "Customer ID is required.",
-            });
-        }
 
         const customerOrders = await orders
             .find({ customerId })
