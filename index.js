@@ -61,14 +61,14 @@ const verifyToken = async (req, res, next) => {
 
     const query = { token: sessionToken };
     const authSession = await session.findOne(query)
-
     if (!authSession) {
         return res.status(401).send({ message: "Unauthorized Access!" })
     }
-
-    const userId = authSession.userId;
-
+    
+    const userId = String(authSession.userId);
+    
     const userQuery = { _id: new ObjectId(userId) }
+    
     const user = await users.findOne(userQuery)
 
     if (!user) {
@@ -77,6 +77,7 @@ const verifyToken = async (req, res, next) => {
     // Verify JWT
     try {
         const { payload } = await jwtVerify(token, JWKS)
+        
         if (payload.id === String(user._id)) {
             req.user = user;
             next()
@@ -199,7 +200,6 @@ app.get("/featured", async (req, res) => {
 
 // POST A Menu Item \\
 app.post("/menu-items", verifyToken, verifyVendor, verifyNotBlocked, async (req, res) => {
-    console.log(req)
     try {
         const vendorId = String(req.user._id);
 
@@ -441,7 +441,6 @@ app.delete("/vendor/menu-items/:id", verifyToken, verifyVendor, verifyNotBlocked
     try {
         const { id } = req.params;
         const { vendorId } = req.query;
-        console.log(id)
 
         if (!ObjectId.isValid(id)) {
             return res.status(400).send({
@@ -679,7 +678,6 @@ app.get("/vendor/:id", verifyToken, async (req, res) => {
     try {
         const { id } = req.params;
         const result = await vendors.findOne({ vendorId: id });
-        console.log(result)
         res.send(result);
     } catch (error) {
         console.error(error);
@@ -1294,7 +1292,6 @@ app.patch("/vendor/premium", verifyToken, verifyVendor, verifyNotBlocked, async 
     if (!ObjectId.isValid(vendorId)) {
         return res.status(400).send({ message: "Invalid vendor ID." });
     }
-    console.log(vendorId)
     try {
         const transactionExists = await transactions.findOne({ vendorId })
         if (transactionExists) {
@@ -1313,16 +1310,9 @@ app.patch("/vendor/premium", verifyToken, verifyVendor, verifyNotBlocked, async 
         }
 
     } catch (error) {
-        console.log(error)
         res.send({ success: false, error })
     }
 
-})
-
-
-// App Listener \\
-app.listen(PORT, () => {
-    console.log("Server is running on PORT:", PORT)
 })
 
 
