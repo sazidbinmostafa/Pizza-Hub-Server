@@ -3,10 +3,12 @@ import cors from "cors"
 import { MongoClient, ObjectId } from "mongodb"
 import "dotenv/config"
 import Stripe from "stripe"
+import { createRemoteJWKSet, jwtVerify } from "jose";
 
 const app = express();
 const PORT = process.env.PORT || 5000;
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY)
+const JWKS = createRemoteJWKSet(new URL(`${process.env.CLIENT_URL}/api/auth/jwks`))
 
 // Middleware \\
 app.use(cors());
@@ -40,65 +42,82 @@ const transactions = db.collection("transactions");
 // Custom Middleware \\
 // Verify Token ---------------
 const verifyToken = async (req, res, next) => {
-    const authHeader = await req.headers.authorization;
+    const authHeader = await req.headers;
 
-    if(!authHeader){
-        return res.status(401).send({message: "Unauthorized Access!"})
+    if (!authHeader) {
+        return res.status(401).send({ message: "Unauthorized Access!" })
     }
-    const token = authHeader.split(" ")[1];
+    const authorizationHeader = authHeader.authorization;
+    if (!authorizationHeader) {
+        return res.status(401).send({ message: "Unauthorized Access!" })
+    }
+    const token = authorizationHeader.split(" ")[1];
 
-    if(!token){
-        return res.status(401).send({message: "Unauthorized Access!"})
+    const sessionToken = authHeader["x-session-token"]
+
+    if (!token || !sessionToken) {
+        return res.status(401).send({ message: "Unauthorized Access!" })
     }
 
-    const query = {token};
+    const query = { token: sessionToken };
     const authSession = await session.findOne(query)
-    if(!session){
-        return res.status(401).send({message: "Unauthorized Access!"})
+
+    if (!authSession) {
+        return res.status(401).send({ message: "Unauthorized Access!" })
     }
 
     const userId = authSession.userId;
-    
-    const userQuery = {_id : new ObjectId(userId)}
+
+    const userQuery = { _id: new ObjectId(userId) }
     const user = await users.findOne(userQuery)
 
-    if(!user){
-        return res.status(401).send({message: "Unauthorized Access!"})
+    if (!user) {
+        return res.status(401).send({ message: "Unauthorized Access!" })
     }
-
-    req.user = user;
-    console.log(user)
-    next()
+    // Verify JWT
+    try {
+        const { payload } = await jwtVerify(token, JWKS)
+        if (payload.id === String(user._id)) {
+            req.user = user;
+            next()
+        }
+        else {
+            res.status(401).send({ message: "Unauthorized Access!" })
+        }
+    }
+    catch (error) {
+        res.status(401).send({ message: "Unauthorized Access!" })
+    }
 }
 
 // Verify Customer ----
-const verifyCustomer = async(req, res, next) =>{
-    if(req.user.role !== "customer"){
-        res.status(403).send({message: "Forbidden Access!"})
+const verifyCustomer = async (req, res, next) => {
+    if (req.user.role !== "customer") {
+        res.status(403).send({ message: "Forbidden Access!" })
     }
     req.user = req.user
     next()
 }
 // Verify Vendor ----
-const verifyVendor = async(req, res, next) =>{
-    if(req.user.role !== "vendor"){
-        res.status(403).send({message: "Forbidden Access!"})
+const verifyVendor = async (req, res, next) => {
+    if (req.user.role !== "vendor") {
+        res.status(403).send({ message: "Forbidden Access!" })
     }
     req.user = req.user
     next()
 }
 // Verify Admin ----
-const verifyAdmin = async(req, res, next) =>{
-    if(req.user.role !== "admin"){
-        res.status(403).send({message: "Forbidden Access!"})
+const verifyAdmin = async (req, res, next) => {
+    if (req.user.role !== "admin") {
+        res.status(403).send({ message: "Forbidden Access!" })
     }
     req.user = req.user
     next()
 }
 // Verify Not Blocked --------
-const verifyNotBlocked = async(req, res, next) =>{
-    if(req.user.isBlocked === true){
-        res.status(403).send({message: "Forbidden Access!"})
+const verifyNotBlocked = async (req, res, next) => {
+    if (req.user.isBlocked === true) {
+        res.status(403).send({ message: "Forbidden Access!" })
     }
     next()
 }
@@ -127,6 +146,52 @@ app.get("/menu-items", async (req, res) => {
         });
     }
 });
+app.get("/featured", async (req, res) => {
+    const result = await menuItems.aggregate([
+        {
+            $match: {
+                status: "approved"
+            }
+        },
+        {
+            $lookup: {
+                from: "vendors",
+                let: { vendorId: "$vendorId" },
+                pipeline: [
+                    {
+                        $match: {
+                            $expr: {
+                                $and: [
+                                    { $eq: ["$vendorId", "$$vendorId"] },
+                                    { $eq: ["$isPremium", true] }
+                                ]
+                            }
+                        }
+                    }
+                ],
+                as: "vendor"
+            }
+        },
+        {
+            $match: {
+                "vendor.0": { $exists: true }
+            }
+        },
+        {
+            $unwind: "$vendor"
+        },
+        {
+            $sort: {
+                createdAt: -1
+            }
+        },
+        {
+            $limit: 6
+        }
+    ]).toArray();
+
+    res.send(result);
+});
 
 // ============================================================================================= \\
 // VENDOR RELATED API \\
@@ -134,19 +199,56 @@ app.get("/menu-items", async (req, res) => {
 
 // POST A Menu Item \\
 app.post("/menu-items", verifyToken, verifyVendor, verifyNotBlocked, async (req, res) => {
-    const menuItem = {
-        ...req.body,
-        createdAt: new Date().toLocaleDateString("en-US", {
-            month: "2-digit",
-            day: "2-digit",
-            year: "numeric",
-            timeZone: "Asia/Dhaka",
-        }),
-    };
-    const result = await menuItems.insertOne(menuItem);
-    res.send(result);
-})
+    console.log(req)
+    try {
+        const vendorId = String(req.user._id);
 
+        const vendor = await vendors.findOne({ vendorId });
+
+        if (!vendor) {
+            return res.status(404).send({
+                message: "Restaurant profile not found.",
+            });
+        }
+
+        // Count only approved (active) menu items
+        const count = await menuItems.countDocuments({
+            vendorId,
+            status: "approved",
+        });
+
+        // Free vendors can have a maximum of 3 active items
+        if (count >= 3 && vendor.isPremium !== true) {
+            return res.status(403).send({
+                success: false,
+                message: "Upgrade to Premium to publish more than 3 active menu items.",
+            });
+        }
+
+        const menuItem = {
+            ...req.body,
+            vendorId,
+            status: "pending",
+            createdAt: new Date(),
+        };
+
+        const result = await menuItems.insertOne(menuItem);
+
+        res.status(201).send({
+            success: true,
+            message: "Menu item submitted successfully.",
+            result,
+        });
+
+    } catch (error) {
+        console.error("Add Menu Item Error:", error);
+
+        res.status(500).send({
+            success: false,
+            message: "Failed to add menu item.",
+        });
+    }
+});
 // Get Vendor Menu Items Count \\
 app.get("/menu-items/count", verifyToken, verifyVendor, verifyNotBlocked, async (req, res) => {
     const query = {};
@@ -1169,7 +1271,7 @@ app.post("/payments/checkout-verify", verifyToken, verifyVendor, verifyNotBlocke
             sessionId,
             status,
             payment_status,
-            amount: (amount_total/100),
+            amount: (amount_total / 100),
             currency,
             customer_email,
             vendorId,
