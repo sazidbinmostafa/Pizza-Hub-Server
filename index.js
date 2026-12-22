@@ -67,6 +67,7 @@ const verifyToken = async (req, res, next) => {
     }
 
     req.user = user;
+    console.log(user)
     next()
 }
 
@@ -75,6 +76,7 @@ const verifyCustomer = async(req, res, next) =>{
     if(req.user.role !== "customer"){
         res.status(403).send({message: "Forbidden Access!"})
     }
+    req.user = req.user
     next()
 }
 // Verify Vendor ----
@@ -82,11 +84,20 @@ const verifyVendor = async(req, res, next) =>{
     if(req.user.role !== "vendor"){
         res.status(403).send({message: "Forbidden Access!"})
     }
+    req.user = req.user
     next()
 }
 // Verify Admin ----
 const verifyAdmin = async(req, res, next) =>{
     if(req.user.role !== "admin"){
+        res.status(403).send({message: "Forbidden Access!"})
+    }
+    req.user = req.user
+    next()
+}
+// Verify Not Blocked --------
+const verifyNotBlocked = async(req, res, next) =>{
+    if(req.user.isBlocked === true){
         res.status(403).send({message: "Forbidden Access!"})
     }
     next()
@@ -122,7 +133,7 @@ app.get("/menu-items", async (req, res) => {
 // ============================================================================================= \\
 
 // POST A Menu Item \\
-app.post("/menu-items", async (req, res) => {
+app.post("/menu-items", verifyToken, verifyVendor, verifyNotBlocked, async (req, res) => {
     const menuItem = {
         ...req.body,
         createdAt: new Date().toLocaleDateString("en-US", {
@@ -137,7 +148,7 @@ app.post("/menu-items", async (req, res) => {
 })
 
 // Get Vendor Menu Items Count \\
-app.get("/menu-items/count", async (req, res) => {
+app.get("/menu-items/count", verifyToken, verifyVendor, verifyNotBlocked, async (req, res) => {
     const query = {};
     if (req.query.vendorId) {
         query.vendorId = req.query.vendorId
@@ -147,7 +158,7 @@ app.get("/menu-items/count", async (req, res) => {
 })
 
 // Get A Menu Item By Vendor \\
-app.get("/vendor/menu-items/:id", async (req, res) => {
+app.get("/vendor/menu-items/:id", verifyToken, verifyVendor, verifyNotBlocked, async (req, res) => {
     try {
         const { id } = req.params;
         const { vendorId } = req.query;
@@ -181,7 +192,7 @@ app.get("/vendor/menu-items/:id", async (req, res) => {
 
 
 // Update A Menu Item \\
-app.patch("/vendor/menu-items/:id", async (req, res) => {
+app.patch("/vendor/menu-items/:id", verifyToken, verifyVendor, verifyNotBlocked, async (req, res) => {
     try {
         const { id } = req.params;
         const {
@@ -242,7 +253,7 @@ app.patch("/vendor/menu-items/:id", async (req, res) => {
 });
 
 // Get Menu Items (For Vendors) \\
-app.get("/vendor/menu-items", async (req, res) => {
+app.get("/vendor/menu-items", verifyToken, verifyVendor, verifyNotBlocked, async (req, res) => {
     try {
         const { vendorId } = req.query;
 
@@ -267,7 +278,7 @@ app.get("/vendor/menu-items", async (req, res) => {
     }
 });
 // Update Items Active Status \\
-app.patch("/vendor/menu-items/:id/status", async (req, res) => {
+app.patch("/vendor/menu-items/:id/status", verifyToken, verifyVendor, verifyNotBlocked, async (req, res) => {
     try {
         const { id } = req.params;
         const { vendorId, status } = req.body;
@@ -324,7 +335,7 @@ app.patch("/vendor/menu-items/:id/status", async (req, res) => {
 });
 
 // Delete Vendor Menu Item \\
-app.delete("/vendor/menu-items/:id", async (req, res) => {
+app.delete("/vendor/menu-items/:id", verifyToken, verifyVendor, verifyNotBlocked, async (req, res) => {
     try {
         const { id } = req.params;
         const { vendorId } = req.query;
@@ -368,7 +379,7 @@ app.delete("/vendor/menu-items/:id", async (req, res) => {
 
 
 // Get Customer Orders for Vendor\\
-app.get("/vendor/orders", async (req, res) => {
+app.get("/vendor/orders", verifyToken, verifyVendor, verifyNotBlocked, async (req, res) => {
     try {
         const { vendorId } = req.query;
 
@@ -396,7 +407,7 @@ app.get("/vendor/orders", async (req, res) => {
 });
 
 // Accept / Reject Customer Order \\
-app.patch("/vendor/orders/:id", async (req, res) => {
+app.patch("/vendor/orders/:id", verifyToken, verifyVendor, verifyNotBlocked, async (req, res) => {
     try {
         const { id } = req.params;
         const { vendorId, status } = req.body;
@@ -478,7 +489,7 @@ app.patch("/vendor/orders/:id", async (req, res) => {
 
 
 // Get Restaurant(Vendor) Profile
-app.get("/vendors/me", async (req, res) => {
+app.get("/vendors/me", verifyToken, verifyVendor, verifyNotBlocked, async (req, res) => {
     try {
         const { vendorId } = req.query;
         const result = await vendors.findOne({ vendorId });
@@ -493,7 +504,7 @@ app.get("/vendors/me", async (req, res) => {
 
 
 // Create / Update Restaurant Profile
-app.patch("/vendors/me", async (req, res) => {
+app.patch("/vendors/me", verifyToken, verifyVendor, verifyNotBlocked, async (req, res) => {
     try {
         const { _id, vendorId, createdAt, ...profileData } = req.body;
 
@@ -530,7 +541,7 @@ app.patch("/vendors/me", async (req, res) => {
 
 
 // Get A Menu Item\\
-app.get("/menu-items/:id", async (req, res) => {
+app.get("/menu-items/:id", verifyToken, async (req, res) => {
     try {
         const { id } = req.params;
 
@@ -562,7 +573,7 @@ app.get("/menu-items/:id", async (req, res) => {
     }
 });
 // Get Restaurant(Vendor) Public Profile \\
-app.get("/vendor/:id", async (req, res) => {
+app.get("/vendor/:id", verifyToken, async (req, res) => {
     try {
         const { id } = req.params;
         const result = await vendors.findOne({ vendorId: id });
@@ -577,7 +588,7 @@ app.get("/vendor/:id", async (req, res) => {
 });
 
 // Get Customer Orders \\
-app.get("/orders", verifyToken, verifyCustomer, async (req, res) => {
+app.get("/orders", verifyToken, verifyCustomer, verifyNotBlocked, async (req, res) => {
     try {
         const { customerId } = req.query;
 
@@ -623,7 +634,7 @@ app.get("/orders", verifyToken, verifyCustomer, async (req, res) => {
 });
 
 // Place Customer Order \\
-app.post("/orders", async (req, res) => {
+app.post("/orders", verifyToken, verifyCustomer, verifyNotBlocked, async (req, res) => {
     try {
         const {
             itemId,
@@ -772,7 +783,7 @@ app.post("/orders", async (req, res) => {
     }
 });
 // Cancel Customer Order \\
-app.patch("/orders/:id/cancel", async (req, res) => {
+app.patch("/orders/:id/cancel", verifyToken, verifyCustomer, verifyNotBlocked, async (req, res) => {
     try {
         const { id } = req.params;
         const { customerId } = req.body;
@@ -828,7 +839,7 @@ app.patch("/orders/:id/cancel", async (req, res) => {
 // ADMIN  API \\
 // ============================================================================================= \\
 // Admin Dashboard Statistics \\
-app.get("/admin/stats", async (req, res) => {
+app.get("/admin/stats", verifyToken, verifyAdmin, async (req, res) => {
     try {
         const totalUsers = await users.countDocuments({
             role: { $in: ["customer", "vendor"] },
@@ -860,7 +871,7 @@ app.get("/admin/stats", async (req, res) => {
 });
 
 // Get Customers or Vendors \\
-app.get("/admin/users", async (req, res) => {
+app.get("/admin/users", verifyToken, verifyAdmin, async (req, res) => {
     try {
         const { role, search } = req.query;
 
@@ -896,7 +907,7 @@ app.get("/admin/users", async (req, res) => {
 
 
 // Get All Menu Items (For Admin) \\
-app.get("/admin/menu-items", async (req, res) => {
+app.get("/admin/menu-items", verifyToken, verifyAdmin, async (req, res) => {
     try {
         const { search, status } = req.query;
 
@@ -929,7 +940,7 @@ app.get("/admin/menu-items", async (req, res) => {
 
 
 // Get All Platform Orders (For Admin)
-app.get("/admin/orders", async (req, res) => {
+app.get("/admin/orders", verifyToken, verifyAdmin, async (req, res) => {
     try {
         const allOrders = await orders
             .find({})
@@ -984,7 +995,7 @@ app.get("/admin/orders", async (req, res) => {
 // ====================================ADMIN OPERARIONS API================================\\
 
 // Update User Block Status \\
-app.patch("/admin/users/:id/block", async (req, res) => {
+app.patch("/admin/users/:id/block", verifyToken, verifyAdmin, async (req, res) => {
     try {
         const { id } = req.params;
         const { isBlocked } = req.body;
@@ -1028,7 +1039,7 @@ app.patch("/admin/users/:id/block", async (req, res) => {
 });
 
 // Update Menu Item Status (By Admin) \\
-app.patch("/admin/menu-items/:id/status", async (req, res) => {
+app.patch("/admin/menu-items/:id/status", verifyToken, verifyAdmin, async (req, res) => {
     try {
         const { id } = req.params;
         const { status } = req.body;
@@ -1071,7 +1082,7 @@ app.patch("/admin/menu-items/:id/status", async (req, res) => {
 });
 
 // Delete Menu Item (By Admin) \\
-app.delete("/admin/menu-items/:id", async (req, res) => {
+app.delete("/admin/menu-items/:id", verifyToken, verifyAdmin, async (req, res) => {
     try {
         const { id } = req.params;
 
@@ -1096,7 +1107,7 @@ app.delete("/admin/menu-items/:id", async (req, res) => {
 });
 // ============================Transactions Related API For Admin==============================\\
 // Get All Transactions for Admin
-app.get("/admin/transactions", async (req, res) => {
+app.get("/admin/transactions", verifyToken, verifyAdmin, verifyNotBlocked, async (req, res) => {
     try {
         const result = await transactions
             .find({})
@@ -1135,7 +1146,7 @@ app.get("/admin/transactions", async (req, res) => {
 //============================================================================\\
 // Transactions Related API \\
 //============================================================================\\
-app.post("/payments/checkout-verify", async (req, res) => {
+app.post("/payments/checkout-verify", verifyToken, verifyVendor, verifyNotBlocked, async (req, res) => {
     const { sessionId } = req.body;
 
     const existingSession = await transactions.findOne({ sessionId })
@@ -1175,7 +1186,7 @@ app.post("/payments/checkout-verify", async (req, res) => {
     }
 })
 
-app.patch("/vendor/premium", async (req, res) => {
+app.patch("/vendor/premium", verifyToken, verifyVendor, verifyNotBlocked, async (req, res) => {
 
     const { vendorId } = req.body;
     if (!ObjectId.isValid(vendorId)) {
